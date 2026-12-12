@@ -1,3 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">StudentsWellbeingApp</string>
+    <string name="app_name">Paradox</string>
+    <string name="accessibility_service_label">Paradox Shorts Blocker</string>
+    <string name="accessibility_service_description">YouTube Shorts স্বয়ংক্রিয়ভাবে ব্লক করার জন্য Paradox অ্যাক্সেসিবিলিটি সার্ভিস।</string>
 </resources>
