@@ -1,66 +1,44 @@
 package com.redwrite.paradox.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import com.redwrite.paradox.debug.DebugLogger
+import com.redwrite.paradox.features_logic.settings.BlockerPreferences
+import com.redwrite.paradox.features_logic.settings.ShortsBlockMode
 import com.redwrite.paradox.features_logic.youtube.ShortsBlocker
 
-/**
- * Battery-optimized YouTube Shorts Blocker (প্রোডাকশন মোড)।
- *
- * কৌশল:
- *  1. YouTube foreground-এ থাকলে তবেই process — background-এ শূন্য CPU।
- *  2. User scroll/click করলে ৩ সেকেন্ড aggressive scan (৩০০ms gap)।
- *  3. নাহলে idle scan (১০০০ms gap) — কম CPU।
- *  4. Shorts match → Back → ১.৫ সেকেন্ড নীরব।
- */
 class ParadoxAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // ─── State ───
     @Volatile private var youtubeForeground: Boolean = false
     @Volatile private var lastBackTimestamp: Long = 0L
     @Volatile private var lastScanTimestamp: Long = 0L
-    @Volatile private var lastMatchTimestamp: Long = 0L
     @Volatile private var lastInteractionTimestamp: Long = 0L
     @Volatile private var isChecking: Boolean = false
     private var retryCount: Int = 0
 
-    // ─── Stats ───
-    private var totalEvents: Long = 0
-    private var youtubeEvents: Long = 0
-    private var blockCount: Long = 0
-    private var lastTreeDumpTimestamp: Long = 0L
+    @Volatile private var currentShortSignature: String = ""
+    @Volatile private var pendingSignature: String = ""
+    @Volatile private var pendingSignatureStartTime: Long = 0L
+    private var watchFirstRetries = 0
 
-    private val checkRunnable = object : Runnable {
+    private val aggressiveCheckRunnable = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-
-            // YouTube background-এ গেছে? স্ক্যান বন্ধ
-            if (!youtubeForeground) {
-                isChecking = false
-                retryCount = 0
-                return
+            if (!youtubeForeground || !BlockerPreferences.isYoutubeShortsEnabled(this@ParadoxAccessibilityService)) {
+                isChecking = false; retryCount = 0; return
             }
-
-            // Back-এর পর grace period
             if (now - lastBackTimestamp < POST_BACK_GRACE_MS) {
-                isChecking = false
-                retryCount = 0
-                return
+                isChecking = false; retryCount = 0; return
             }
 
-            val root: AccessibilityNodeInfo? = rootInActiveWindow
+            val root = rootInActiveWindow
             if (root != null && ShortsBlocker.isShortsScreen(root)) {
-                lastMatchTimestamp = now
-                isChecking = false
-                retryCount = 0
-                triggerBack()
+                isChecking = false; retryCount = 0
+                triggerBack("Aggressive Mode")
                 return
             }
 
@@ -68,8 +46,90 @@ class ParadoxAccessibilityService : AccessibilityService() {
                 retryCount++
                 mainHandler.postDelayed(this, RETRY_DELAY_MS)
             } else {
-                isChecking = false
-                retryCount = 0
+                isChecking = false; retryCount = 0
+            }
+        }
+    }
+
+    private val watchFirstCheckRunnable = object : Runnable {
+        override fun run() {
+            if (!youtubeForeground) return
+            if (BlockerPreferences.getYoutubeShortsMode(this@ParadoxAccessibilityService) != ShortsBlockMode.WATCH_FIRST) return
+
+            val root = rootInActiveWindow ?: return
+            
+            if (!ShortsBlocker.isShortsScreen(root)) {
+                currentShortSignature = ""
+                pendingSignature = ""
+                watchFirstRetries = 0
+                return
+            }
+
+            val dm = resources.displayMetrics
+            val sig = ShortsBlocker.getShortSignature(root, dm.widthPixels, dm.heightPixels)
+            
+            // হ্যান্ডেলই না পাওয়া গেলে রিট্রাই করবে (যাতে UI লোড হতে সময় পায়)
+            if (sig.isBlank() || sig == "|") {
+                if (watchFirstRetries < 5) {
+                    watchFirstRetries++
+                    mainHandler.postDelayed(this, 400)
+                }
+                return
+            }
+            watchFirstRetries = 0 
+
+            if (currentShortSignature.isEmpty()) {
+                // প্রথম ভিডিও সেভ হবে
+                currentShortSignature = sig
+                pendingSignature = ""
+                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST SHORT: $sig")
+            } else {
+                val currentHandle = currentShortSignature.substringBefore("|")
+                val newHandle = sig.substringBefore("|")
+
+                // ⭐ সবচেয়ে সহজ লজিক: যদি হ্যান্ডেল আলাদা হয়, তবে কোনো দেরি নেই। সরাসরি ৩০০ms পর ব্যাক!
+                if (currentHandle != newHandle) {
+                    if (pendingSignature != sig) {
+                        pendingSignature = sig
+                        pendingSignatureStartTime = System.currentTimeMillis()
+                        if (DEBUG) DebugLogger.d(TAG, "Different Handle Detected: $sig. Waiting 300ms...")
+                        mainHandler.postDelayed(this, 300)
+                    } else {
+                        if (System.currentTimeMillis() - pendingSignatureStartTime >= 250) {
+                            if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Different Handle) Old: $currentShortSignature | New: $sig")
+                            triggerBack("Watch First Mode")
+                        } else {
+                            mainHandler.postDelayed(this, 100)
+                        }
+                    }
+                } 
+                // যদি হ্যান্ডেল একই থাকে (একই চ্যানেলের ভিডিও), তবে টাইটেল চেক করবে
+                else if (sig != currentShortSignature) {
+                    val currentTitle = currentShortSignature.substringAfter("|")
+                    val newTitle = sig.substringAfter("|")
+
+                    if (currentTitle.isBlank() && newTitle.isNotBlank()) {
+                        // প্রথম ভিডিওর টাইটেল দেরিতে লোড হলে সেটা আপডেট করে নিবে
+                        currentShortSignature = sig
+                        pendingSignature = ""
+                    } else if (newTitle.isNotBlank() && currentTitle != newTitle) {
+                        // একই চ্যানেলের নতুন ভিডিও, ৫০০ms অপেক্ষা করবে
+                        if (pendingSignature != sig) {
+                            pendingSignature = sig
+                            pendingSignatureStartTime = System.currentTimeMillis()
+                            mainHandler.postDelayed(this, 500)
+                        } else {
+                            if (System.currentTimeMillis() - pendingSignatureStartTime >= 450) {
+                                if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Same Handle, New Title) Old: $currentShortSignature | New: $sig")
+                                triggerBack("Watch First Mode")
+                            } else {
+                                mainHandler.postDelayed(this, 100)
+                            }
+                        }
+                    }
+                } else {
+                    pendingSignature = ""
+                }
             }
         }
     }
@@ -81,135 +141,120 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        totalEvents++
-
         val packageName = event.packageName?.toString() ?: return
 
-        // ═══════ ১) অন্য অ্যাপ foreground এলে YouTube mode বন্ধ ═══════
-        if (packageName != YOUTUBE_PACKAGE) {
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                youtubeForeground
-            ) {
+        if (packageName != YOUTUBE_PACKAGE && packageName != "com.android.systemui") {
+            if (youtubeForeground) {
                 youtubeForeground = false
+                currentShortSignature = "" 
                 cancelPendingWork()
-                if (DEBUG) DebugLogger.i(TAG, "YouTube background → IDLE")
             }
             return
         }
 
-        // ═══════ ২) YouTube foreground এলে ACTIVE mode ═══════
-        if (!youtubeForeground) {
+        if (packageName == YOUTUBE_PACKAGE && !youtubeForeground) {
             youtubeForeground = true
             lastInteractionTimestamp = System.currentTimeMillis()
-            if (DEBUG) DebugLogger.i(TAG, "YouTube foreground → ACTIVE")
         }
 
-        youtubeEvents++
-        val now = System.currentTimeMillis()
+        if (packageName != YOUTUBE_PACKAGE) return 
 
-        // Back-এর পর grace period
-        if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
-
-        val className = event.className?.toString()?.lowercase().orEmpty()
-
-        // ═══════ ৩) className-এ reel/shorts থাকলে সাথে সাথে Back ═══════
-        if (className.isNotEmpty() &&
-            (className.contains("reel") || className.contains("shorts"))
-        ) {
-            if (DEBUG) DebugLogger.i(TAG, "className-এ Shorts")
-            triggerBack()
+        if (!BlockerPreferences.isYoutubeShortsEnabled(this)) {
+            if (youtubeForeground) {
+                youtubeForeground = false
+                currentShortSignature = ""
+                cancelPendingWork()
+            }
             return
         }
 
-        // ═══════ ৪) User interaction track ═══════
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
-            event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
-        ) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
+
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             lastInteractionTimestamp = now
         }
 
-        // ═══════ ৫) Adaptive scan throttle ═══════
-        if (!shouldScanNow(now)) return
-        lastScanTimestamp = now
+        val mode = BlockerPreferences.getYoutubeShortsMode(this)
 
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                maybeDumpTree()
-                scheduleShortsCheck()
+        if (mode == ShortsBlockMode.AGGRESSIVE) {
+            val className = event.className?.toString()?.lowercase().orEmpty()
+            if (className.isNotEmpty() && (className.contains("reel") || className.contains("shorts"))) {
+                triggerBack("Aggressive Classname Match")
+                return
+            }
+
+            if (!shouldScanNow(now)) return
+            lastScanTimestamp = now
+
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                    scheduleAggressiveCheck()
+                }
+            }
+        } 
+        else {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                    mainHandler.removeCallbacks(watchFirstCheckRunnable)
+                    mainHandler.postDelayed(watchFirstCheckRunnable, 400)
+                }
             }
         }
     }
 
-    /**
-     * User recently interacted (3s) → aggressive interval (300ms)
-     * Otherwise → idle interval (1000ms)
-     */
     private fun shouldScanNow(now: Long): Boolean {
-        val timeSinceLastScan = now - lastScanTimestamp
         val aggressive = (now - lastInteractionTimestamp) < AGGRESSIVE_WINDOW_MS
         val interval = if (aggressive) AGGRESSIVE_SCAN_INTERVAL_MS else IDLE_SCAN_INTERVAL_MS
-        return timeSinceLastScan >= interval
+        return (now - lastScanTimestamp) >= interval
     }
 
-    private fun scheduleShortsCheck() {
+    private fun scheduleAggressiveCheck() {
         if (isChecking || !youtubeForeground) return
         isChecking = true
         retryCount = 0
-        mainHandler.removeCallbacks(checkRunnable)
-        mainHandler.post(checkRunnable)
+        mainHandler.removeCallbacks(aggressiveCheckRunnable)
+        mainHandler.post(aggressiveCheckRunnable)
     }
 
     private fun cancelPendingWork() {
-        mainHandler.removeCallbacks(checkRunnable)
+        mainHandler.removeCallbacks(aggressiveCheckRunnable)
+        mainHandler.removeCallbacks(watchFirstCheckRunnable)
         isChecking = false
         retryCount = 0
+        pendingSignature = ""
+        watchFirstRetries = 0
     }
 
-    private fun triggerBack() {
+    private fun triggerBack(reason: String) {
         val now = System.currentTimeMillis()
         if (now - lastBackTimestamp < BLOCK_COOLDOWN_MS) return
         lastBackTimestamp = now
-        blockCount++
-        val ok = performGlobalAction(GLOBAL_ACTION_BACK)
-        if (DEBUG) DebugLogger.i(TAG, "Back #$blockCount | success=$ok")
-    }
-
-    private fun maybeDumpTree() {
-        if (!DEBUG) return
-        val now = System.currentTimeMillis()
-        if (now - lastTreeDumpTimestamp < TREE_DUMP_INTERVAL_MS) return
-        lastTreeDumpTimestamp = now
-        val root = rootInActiveWindow ?: return
-        ShortsBlocker.dumpTreeSummary(root)
+        
+        currentShortSignature = ""
+        pendingSignature = ""
+        watchFirstRetries = 0
+        
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        if (DEBUG) DebugLogger.e(TAG, "⚠️ BACK TRIGGERED! Reason: $reason")
     }
 
     override fun onInterrupt() {
-        if (DEBUG) DebugLogger.w(TAG, "Service ইন্টারাপ্ট")
-    }
-
-    override fun onUnbind(intent: Intent?): Boolean {
-        if (DEBUG) DebugLogger.i(TAG, "Service unbind")
         cancelPendingWork()
-        youtubeForeground = false
-        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         cancelPendingWork()
-        if (DEBUG) {
-            DebugLogger.i(
-                TAG,
-                "Service ধ্বংস | total=$totalEvents | yt=$youtubeEvents | block=$blockCount"
-            )
-        }
         super.onDestroy()
     }
 
     companion object {
         private const val TAG = "ParadoxService"
-        private const val DEBUG = false   // ⭐ প্রোডাকশন মোড
+        private const val DEBUG = true 
 
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
         private const val BLOCK_COOLDOWN_MS = 800L
@@ -219,6 +264,5 @@ class ParadoxAccessibilityService : AccessibilityService() {
         private const val IDLE_SCAN_INTERVAL_MS = 1000L
         private const val RETRY_DELAY_MS = 300L
         private const val MAX_RETRIES = 3
-        private const val TREE_DUMP_INTERVAL_MS = 120_000L
     }
 }

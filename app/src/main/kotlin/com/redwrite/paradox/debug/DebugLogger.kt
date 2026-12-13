@@ -7,20 +7,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * ফাইলে ও Logcat-এ একসাথে লগ লেখে।
- *
- * প্রোডাকশন মোড: ENABLED = false → কোনো লগ কোথাও যাবে না।
- * ডিবাগ মোড:     ENABLED = true  → ফাইল ও Logcat-এ লগ যাবে।
- */
 object DebugLogger {
 
     private const val TAG = "ParadoxLogger"
     private const val LOG_FILE_NAME = "paradox_debug.log"
-    private const val MAX_FILE_SIZE = 512 * 1024L  // ৫০০ KB
+    private const val MAX_FILE_SIZE = 1024 * 1024L  // বাড়িয়ে ১ মেগাবাইট করা হয়েছে বড় লগের জন্য
 
-    // ⭐ মাস্টার সুইচ — false দিলে কোনো লগ কোথাও যাবে না
-    private const val ENABLED = false
+    // ⭐ ডিবাগের জন্য সাময়িকভাবে true করা হলো
+    private const val ENABLED = true
 
     @Volatile
     private var logFile: File? = null
@@ -73,9 +67,6 @@ object DebugLogger {
         }
     }
 
-    /**
-     * Thread-safe read। ENABLED = false হলে একটি স্ট্যাটিক মেসেজ রিটার্ন করে।
-     */
     fun readAll(): String {
         if (!ENABLED) return "(Debugging বন্ধ আছে)"
         val file = logFile ?: return "(DebugLogger ইনিশিয়ালাইজ হয়নি)"

@@ -1,5 +1,6 @@
 package com.redwrite.paradox.features_logic.youtube
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import com.redwrite.paradox.debug.DebugLogger
 import java.util.ArrayDeque
@@ -7,12 +8,11 @@ import java.util.ArrayDeque
 object ShortsBlocker {
 
     private const val TAG = "ShortsBlocker"
-    private const val DEBUG = false   // প্রোডাকশন মোড
+    private const val DEBUG = true 
 
     private const val MAX_DEPTH = 25
     private const val MAX_NODES = 400
 
-    // নির্ভরযোগ্য ভিউ আইডি (reel_time_bar বাদ — এটা home feed-এও থাকে)
     private val SHORTS_VIEW_IDS = listOf(
         "com.google.android.youtube:id/reel_watch_fragment_root",
         "com.google.android.youtube:id/reel_recycler",
@@ -26,90 +26,43 @@ object ShortsBlocker {
     )
 
     private val SHORTS_DESCRIPTIONS = listOf(
-        "shorts player",
-        "audio used in this short",
-        "remix this short",
-        "shorts video"
-    )
-
-    private val SHORTS_CLASS_KEYWORDS = listOf(
-        "reel",
-        "shorts"
+        "shorts player", "audio used in this short", "remix this short", "shorts video"
     )
 
     fun isShortsScreen(root: AccessibilityNodeInfo?): Boolean {
         if (root == null) return false
-
         val queue = ArrayDeque<NodeDepth>()
         queue.add(NodeDepth(root, 0))
         var visited = 0
-        var matched = false
 
         while (queue.isNotEmpty() && visited < MAX_NODES) {
             val current = queue.removeFirst()
             visited++
             if (current.depth > MAX_DEPTH) continue
 
-            if (isShortsNode(current.node)) {
-                matched = true
-                break
-            }
+            val viewId = current.node.viewIdResourceName?.lowercase().orEmpty()
+            if (viewId.isNotEmpty() && SHORTS_VIEW_IDS.any { viewId.contains(it.lowercase()) }) return true
+
+            val desc = current.node.contentDescription?.toString()?.lowercase().orEmpty()
+            if (desc.isNotEmpty() && SHORTS_DESCRIPTIONS.any { desc.contains(it) }) return true
+
+            val className = current.node.className?.toString()?.lowercase().orEmpty()
+            if (className.contains("reel") || className.contains("shorts")) return true
 
             for (i in 0 until current.node.childCount) {
-                val child = current.node.getChild(i) ?: continue
-                queue.add(NodeDepth(child, current.depth + 1))
+                current.node.getChild(i)?.let { queue.add(NodeDepth(it, current.depth + 1)) }
             }
         }
-
-        if (matched && DEBUG) {
-            DebugLogger.d(TAG, "isShortsScreen: matched (visited=$visited)")
-        }
-        return matched
-    }
-
-    private fun isShortsNode(node: AccessibilityNodeInfo): Boolean {
-        val viewId = node.viewIdResourceName?.lowercase().orEmpty()
-        if (viewId.isNotEmpty()) {
-            val hit = SHORTS_VIEW_IDS.firstOrNull { viewId.contains(it.lowercase()) }
-            if (hit != null) {
-                if (DEBUG) DebugLogger.d(TAG, "MATCH (viewId): '$viewId'")
-                return true
-            }
-        }
-
-        val description = node.contentDescription?.toString()?.lowercase().orEmpty()
-        if (description.isNotEmpty()) {
-            val hit = SHORTS_DESCRIPTIONS.firstOrNull { description.contains(it) }
-            if (hit != null) {
-                if (DEBUG) DebugLogger.d(TAG, "MATCH (desc): '$description'")
-                return true
-            }
-        }
-
-        val className = node.className?.toString()?.lowercase().orEmpty()
-        if (className.isNotEmpty()) {
-            val hit = SHORTS_CLASS_KEYWORDS.firstOrNull { className.contains(it) }
-            if (hit != null) {
-                if (DEBUG) DebugLogger.d(TAG, "MATCH (className): '$className'")
-                return true
-            }
-        }
-
         return false
     }
 
-    /**
-     * নোড ট্রির সারসংক্ষেপ লগে প্রিন্ট করে।
-     * DEBUG = false হলে কিছুই করবে না।
-     */
-    fun dumpTreeSummary(root: AccessibilityNodeInfo?) {
-        if (!DEBUG || root == null) return
-
+    fun getShortSignature(root: AccessibilityNodeInfo?, screenWidth: Int, screenHeight: Int): String {
+        if (root == null) return ""
         val queue = ArrayDeque<NodeDepth>()
         queue.add(NodeDepth(root, 0))
         var visited = 0
-        val sb = StringBuilder()
-        sb.append("===== Node Tree Dump =====\n")
+        
+        val visibleTexts = mutableListOf<Pair<String, Rect>>()
 
         while (queue.isNotEmpty() && visited < MAX_NODES) {
             val current = queue.removeFirst()
@@ -117,31 +70,89 @@ object ShortsBlocker {
             if (current.depth > MAX_DEPTH) continue
 
             val node = current.node
-            val indent = "  ".repeat(current.depth)
-            sb.append(indent)
-                .append("class=").append(node.className?.toString()?.substringAfterLast('.') ?: "-")
-                .append(", id=").append(node.viewIdResourceName?.substringAfterLast('/') ?: "-")
+            if (node.isVisibleToUser) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                
+                if (bounds.top > screenHeight * 0.3 && bounds.top < screenHeight * 0.90 && bounds.centerX() < screenWidth * 0.85) {
+                    val text = node.text?.toString()?.trim() ?: ""
+                    val desc = node.contentDescription?.toString()?.trim() ?: ""
+                    val candidate = if (text.isNotEmpty()) text else desc
 
-            val desc = node.contentDescription?.toString()
-            if (!desc.isNullOrEmpty()) sb.append(", desc=").append(desc.take(50))
-
-            val text = node.text?.toString()
-            if (!text.isNullOrEmpty()) sb.append(", text=").append(text.take(50))
-
-            sb.append('\n')
-
+                    if (candidate.isNotEmpty() && !candidate.contains("Subscribe to @", ignoreCase = true)) {
+                        visibleTexts.add(Pair(candidate, bounds))
+                    }
+                }
+            }
+            
             for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                queue.add(NodeDepth(child, current.depth + 1))
+                node.getChild(i)?.let { queue.add(NodeDepth(it, current.depth + 1)) }
+            }
+        }
+        
+        val sortedTexts = visibleTexts.sortedBy { it.second.top }
+        
+        var bestHandle = ""
+        var handleBounds: Rect? = null
+
+        for ((text, bounds) in sortedTexts) {
+            if (text.startsWith("@") && text.length > 1) {
+                bestHandle = text.substring(1).trim()
+                handleBounds = bounds
+                if (DEBUG) DebugLogger.d(TAG, "FOUND HANDLE: '$bestHandle' | Y: ${bounds.top}-${bounds.bottom}")
+                break
             }
         }
 
-        sb.append("===== End Dump (visited=$visited) =====")
-        DebugLogger.d(TAG, sb.toString())
+        var bestTitle = ""
+        if (handleBounds != null) {
+            for ((text, bounds) in sortedTexts) {
+                if (bounds.top >= handleBounds.bottom - 20) {
+                    if (isValidTitle(text)) {
+                        bestTitle = text
+                        if (DEBUG) DebugLogger.d(TAG, "FOUND TITLE: '$bestTitle' | Y: ${bounds.top}-${bounds.bottom}")
+                        break
+                    } else {
+                        if (DEBUG) DebugLogger.d(TAG, "Ignored Node: '$text'")
+                    }
+                } else {
+                    if (DEBUG) DebugLogger.d(TAG, "Ignored (Above Handle): '$text'")
+                }
+            }
+        }
+        
+        // হ্যান্ডেল পেলেই সিগনেচার তৈরি হবে। টাইটেল না পেলে কোনো সমস্যা নেই।
+        if (bestHandle.isNotEmpty()) {
+            val sig = "$bestHandle|$bestTitle"
+            if (DEBUG) DebugLogger.d(TAG, "FINAL SIGNATURE: $sig")
+            return sig
+        }
+        
+        return ""
+    }
+    
+    private fun isValidTitle(str: String): Boolean {
+        if (str.isEmpty() || str.startsWith("@") || str.length <= 2) return false
+        val lower = str.lowercase()
+        
+        if (lower.contains("minutes") || lower.contains("seconds")) return false
+        if (lower.contains("auto-dubbed") || lower.contains("please wait") || lower.contains("you're offline") || lower.contains("views")) return false
+        
+        if (Regex("^\\d+(\\.\\d+)?[KMB]?$").matches(str)) return false
+        if (Regex("^\\d+:\\d+$").matches(str)) return false
+        
+        if (lower == "home" || lower == "shorts" || lower == "create" || lower == "library" || 
+            lower == "profile" || lower == "share" || lower == "remix" || lower == "likes" || 
+            lower == "dislikes" || lower == "comments" || lower == "subscribe" || lower == "subscribed") {
+            return false
+        }
+        
+        if (lower.startsWith("search ") || lower.startsWith("add ") || lower.startsWith("go to channel")) {
+            return false
+        }
+        
+        return true
     }
 
-    private data class NodeDepth(
-        val node: AccessibilityNodeInfo,
-        val depth: Int
-    )
+    private data class NodeDepth(val node: AccessibilityNodeInfo, val depth: Int)
 }

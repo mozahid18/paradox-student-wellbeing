@@ -1,19 +1,24 @@
 package com.redwrite.paradox.home
 
-import android.content.Intent
-import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -22,148 +27,212 @@ import androidx.compose.ui.unit.sp
 fun HomeScreen(
     isAccessibilityEnabled: Boolean,
     onRefreshStatus: () -> Unit,
-    onOpenDebugConsole: () -> Unit
+    onOpenDebugConsole: () -> Unit,
+    onOpenBlocker: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
 ) {
-    val context = LocalContext.current
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "Paradox Blocker",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = "Paradox",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                        )
+                        Text(
+                            text = "Student Wellbeing",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenDebugConsole) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = "Debug Console",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    containerColor = MaterialTheme.colorScheme.surface,
                 )
             )
         }
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 32.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isAccessibilityEnabled)
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    else
-                        MaterialTheme.colorScheme.errorContainer
+            item {
+                StatusBanner(
+                    isActive = isAccessibilityEnabled,
+                    onRefreshStatus = onRefreshStatus,
+                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isAccessibilityEnabled)
-                            Icons.Default.CheckCircle
-                        else
-                            Icons.Default.Warning,
-                        contentDescription = "Status Icon",
-                        tint = if (isAccessibilityEnabled)
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        else
-                            MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column {
-                        Text(
-                            text = if (isAccessibilityEnabled) "Service Active" else "Service Inactive",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            color = if (isAccessibilityEnabled)
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            else
-                                MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (isAccessibilityEnabled)
-                                "Blocking YouTube Shorts & Facebook Reels."
-                            else
-                                "Please enable accessibility to start blocking.",
-                            fontSize = 14.sp,
-                            color = if (isAccessibilityEnabled)
-                                MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                            else
-                                MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
-                        )
-                    }
-                }
             }
 
-            Text(
-                text = "Paradox helps you stay focused by automatically blocking distracting short-form content using Accessibility Services.",
-                textAlign = TextAlign.Center,
-                fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                modifier = Modifier.padding(horizontal = 12.dp)
+            item {
+                Text(
+                    text = "Features",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.4.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp),
+                )
+            }
+
+            item {
+                FeatureCard(
+                    icon = Icons.Default.PlayCircle,
+                    iconTint = Color(0xFFE53935),
+                    iconBg = Color(0xFFE53935).copy(alpha = 0.12f),
+                    title = "Shorts Blocker",
+                    subtitle = "Block YouTube Shorts & Facebook Reels",
+                    onClick = onOpenBlocker,
+                )
+            }
+
+            item {
+                FeatureCard(
+                    icon = Icons.Default.Security,
+                    iconTint = Color(0xFF1E88E5),
+                    iconBg = Color(0xFF1E88E5).copy(alpha = 0.12f),
+                    title = "Permissions",
+                    subtitle = "Manage accessibility & other permissions",
+                    onClick = onOpenPermissions,
+                )
+            }
+
+            item {
+                Text(
+                    text = "More wellbeing features coming soon: streak tracking, DND mode, focus timer.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBanner(
+    isActive: Boolean,
+    onRefreshStatus: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+) {
+    val bg = if (isActive)
+        MaterialTheme.colorScheme.tertiaryContainer
+    else
+        MaterialTheme.colorScheme.errorContainer
+    val fg = if (isActive)
+        MaterialTheme.colorScheme.onTertiaryContainer
+    else
+        MaterialTheme.colorScheme.onErrorContainer
+
+    Surface(
+        onClick = {
+            if (isActive) onRefreshStatus() else onOpenAccessibilitySettings()
+        },
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (isActive) Icons.Default.CheckCircle else Icons.Default.Warning,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(22.dp),
             )
-
-            Spacer(modifier = Modifier.height(40.dp))
-
-            Button(
-                onClick = {
-                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isAccessibilityEnabled)
-                        "Open Accessibility Settings"
+                    text = if (isActive) "Service Active" else "Service Inactive",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    color = fg,
+                )
+                Text(
+                    text = if (isActive)
+                        "Tap to refresh status"
                     else
-                        "Enable Accessibility Service",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                        "Tap to enable accessibility",
+                    fontSize = 12.sp,
+                    color = fg.copy(alpha = 0.75f),
                 )
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedButton(
-                onClick = { onRefreshStatus() },
+@Composable
+private fun FeatureCard(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    ElevatedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp)
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "Refresh Status",
-                    fontSize = 16.sp
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(28.dp),
                 )
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            TextButton(
-                onClick = { onOpenDebugConsole() },
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "🐞 Open Debug Console",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
+                    text = title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

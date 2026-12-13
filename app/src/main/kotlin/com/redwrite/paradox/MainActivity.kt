@@ -2,23 +2,26 @@ package com.redwrite.paradox
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.redwrite.paradox.debug.DebugConsoleScreen
 import com.redwrite.paradox.home.HomeScreen
+import com.redwrite.paradox.home.blocker.BlockerScreen
+import com.redwrite.paradox.home.permission.PermissionScreen
 import com.redwrite.paradox.ui.theme.ComposeEmptyActivityTheme
 
 class MainActivity : ComponentActivity() {
 
     private var isAccessibilityServiceEnabled by mutableStateOf(false)
-    private var showDebugScreen by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,16 +29,32 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ComposeEmptyActivityTheme {
-                if (showDebugScreen) {
-                    // Home-এ ফেরার জন্য BackHandler DebugConsoleScreen-এ আছে
-                    DebugConsoleScreen(
-                        onBack = { showDebugScreen = false }
-                    )
-                } else {
-                    HomeScreen(
+                // rememberSaveable — rotation / process recreation-এ screen ধরে রাখে
+                var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
+
+                when (currentScreen) {
+                    AppScreen.HOME -> HomeScreen(
                         isAccessibilityEnabled = isAccessibilityServiceEnabled,
                         onRefreshStatus = { checkAccessibilityServiceStatus() },
-                        onOpenDebugConsole = { showDebugScreen = true }
+                        onOpenDebugConsole = { currentScreen = AppScreen.DEBUG },
+                        onOpenBlocker = { currentScreen = AppScreen.BLOCKER },
+                        onOpenPermissions = { currentScreen = AppScreen.PERMISSION },
+                        onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                    )
+
+                    AppScreen.BLOCKER -> BlockerScreen(
+                        isAccessibilityEnabled = isAccessibilityServiceEnabled,
+                        onBack = { currentScreen = AppScreen.HOME },
+                        onOpenAccessibilitySettings = { openAccessibilitySettings() },
+                    )
+
+                    AppScreen.PERMISSION -> PermissionScreen(
+                        isAccessibilityEnabled = isAccessibilityServiceEnabled,
+                        onBack = { currentScreen = AppScreen.HOME },
+                    )
+
+                    AppScreen.DEBUG -> DebugConsoleScreen(
+                        onBack = { currentScreen = AppScreen.HOME },
                     )
                 }
             }
@@ -45,6 +64,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         checkAccessibilityServiceStatus()
+    }
+
+    private fun openAccessibilitySettings() {
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun checkAccessibilityServiceStatus() {
@@ -58,3 +81,5 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+private enum class AppScreen { HOME, BLOCKER, PERMISSION, DEBUG }
