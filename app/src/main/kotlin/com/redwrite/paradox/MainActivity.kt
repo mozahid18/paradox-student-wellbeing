@@ -1,11 +1,15 @@
 package com.redwrite.paradox
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -14,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.redwrite.paradox.debug.DebugConsoleScreen
 import com.redwrite.paradox.home.HomeScreen
 import com.redwrite.paradox.home.blocker.BlockerScreen
@@ -23,6 +29,7 @@ import com.redwrite.paradox.home.todo.TodoScreen
 import com.redwrite.paradox.home.todo.TodoTask
 import com.redwrite.paradox.home.todo.pruneHistory
 import com.redwrite.paradox.home.todo.todayKey
+import com.redwrite.paradox.notifications.ReminderScheduler
 import com.redwrite.paradox.ui.theme.ComposeEmptyActivityTheme
 
 class MainActivity : ComponentActivity() {
@@ -34,13 +41,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        requestNotificationPermissionIfNeeded()
+
         todoTasks = TodoRepository.load(applicationContext)
+        ReminderScheduler.rescheduleAll(applicationContext, todoTasks)
 
         setContent {
             ComposeEmptyActivityTheme {
                 var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
 
-                // ← UPDATE: system back button home-এ ফিরিয়ে আনবে
                 BackHandler(enabled = currentScreen != AppScreen.HOME) {
                     currentScreen = AppScreen.HOME
                 }
@@ -85,6 +94,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATION_PERMISSION,
+                )
+            }
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+
     private fun saveTask(task: TodoTask) {
         val sanitized = task.copy(
             title = task.title.trim().take(80),
@@ -96,11 +130,22 @@ class MainActivity : ComponentActivity() {
             todoTasks + sanitized
         }
         persist()
+
+        ReminderScheduler.scheduleTask(applicationContext, sanitized)
+
+        if (sanitized.reminderMinutesBefore > 0 && !hasNotificationPermission()) {
+            Toast.makeText(
+                this,
+                "Enable notifications to receive task reminders",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     private fun deleteTask(id: String) {
         todoTasks = todoTasks.filter { it.id != id }
         persist()
+        ReminderScheduler.cancelTask(applicationContext, id)
     }
 
     private fun toggleTask(task: TodoTask) {
@@ -137,6 +182,10 @@ class MainActivity : ComponentActivity() {
         isAccessibilityServiceEnabled = enabledServices.any { service ->
             service.resolveInfo.serviceInfo.packageName == packageName
         }
+    }
+
+    companion object {
+        private const val REQUEST_NOTIFICATION_PERMISSION = 2001
     }
 }
 

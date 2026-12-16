@@ -49,6 +49,7 @@ data class TodoTask(
     val isDaily: Boolean = false,
     val oneDayDate: String = "",
     val completedDates: List<String> = emptyList(),
+    val reminderMinutesBefore: Int = 0,
 ) {
     fun isActiveOn(dateKey: String): Boolean = isDaily || oneDayDate == dateKey
     fun isCompletedOn(dateKey: String): Boolean = dateKey in completedDates
@@ -62,6 +63,7 @@ fun todayKey(): String =
 
 private const val MAX_TITLE_LENGTH = 80
 private const val HISTORY_KEEP_DAYS = 90
+private val VALID_REMINDERS = listOf(0, 5, 10, 15, 30)
 
 // ─────────────────────────────────────────────────────────────
 // REPOSITORY
@@ -90,15 +92,20 @@ object TodoRepository {
 
                 val startRaw = o.getInt("startMinutes").coerceIn(0, 1439)
                 val endRaw = o.getInt("endMinutes").coerceIn(0, 1439)
+                val reminderRaw = o.optInt("reminderMinutesBefore", 0)
+                val reminder = if (reminderRaw in VALID_REMINDERS) reminderRaw else 0
 
                 TodoTask(
                     id = o.getString("id"),
                     title = o.getString("title").take(MAX_TITLE_LENGTH),
                     startMinutes = startRaw,
-                    endMinutes = if (endRaw > startRaw) endRaw else startRaw + 60,
+                    // FIXED: minOf prevents 1439+60=1499 overflow
+                    endMinutes = if (endRaw > startRaw) endRaw
+                                else minOf(startRaw + 60, 1439),
                     isDaily = o.optBoolean("isDaily", false),
                     oneDayDate = o.optString("oneDayDate", ""),
                     completedDates = completed,
+                    reminderMinutesBefore = reminder,
                 )
             } catch (e: Exception) {
                 null
@@ -117,6 +124,7 @@ object TodoRepository {
             o.put("isDaily", t.isDaily)
             o.put("oneDayDate", t.oneDayDate)
             o.put("completedDates", JSONArray(t.completedDates))
+            o.put("reminderMinutesBefore", t.reminderMinutesBefore)
             arr.put(o)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -167,7 +175,7 @@ private fun rememberTodayKey(): String {
 }
 
 // ─────────────────────────────────────────────────────────────
-// CIRCLE CHECKBOX — সুন্দর circular design
+// CIRCLE CHECKBOX
 // ─────────────────────────────────────────────────────────────
 
 @Composable
@@ -209,7 +217,7 @@ private fun CircleCheckbox(
 }
 
 // ─────────────────────────────────────────────────────────────
-// HOME SCREEN — Compact "Today's Tasks" card
+// HOME CARD
 // ─────────────────────────────────────────────────────────────
 
 @Composable
@@ -303,7 +311,6 @@ fun TodayTasksCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // ── "Add new task" bar — কম contrast, হালকা weight
             Surface(
                 onClick = onOpenTodo,
                 shape = RoundedCornerShape(12.dp),
@@ -407,10 +414,18 @@ private fun TaskRow(
                         modifier = Modifier.size(11.dp),
                     )
                 }
+                if (task.reminderMinutesBefore > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Reminder on",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
             }
         }
 
-        // ← UPDATE: circular checkbox
         CircleCheckbox(
             checked = isCompleted,
             onCheckedChange = { onToggle() },
@@ -772,10 +787,27 @@ private fun FullTaskRow(
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
+                        if (task.reminderMinutesBefore > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Reminder",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Text(
+                                    text = "${task.reminderMinutesBefore}m",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
                 }
 
-                // ← UPDATE: circular checkbox
                 CircleCheckbox(
                     checked = isCompleted,
                     onCheckedChange = { onToggle() },
@@ -854,7 +886,7 @@ private fun FullTaskRow(
 }
 
 // ─────────────────────────────────────────────────────────────
-// EDITOR DIALOG
+// EDITOR DIALOG — with Reminder section
 // ─────────────────────────────────────────────────────────────
 
 @Composable
@@ -873,6 +905,9 @@ private fun TaskEditorDialog(
         mutableStateOf(
             initial?.oneDayDate?.takeIf { it.isNotBlank() } ?: defaultDate
         )
+    }
+    var reminderMinutesBefore by remember {
+        mutableStateOf(initial?.reminderMinutesBefore ?: 0)
     }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
@@ -1037,6 +1072,66 @@ private fun TaskEditorDialog(
                     }
                 }
 
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Reminder",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (reminderMinutesBefore > 0)
+                                "$reminderMinutesBefore min before"
+                            else "Off",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            0 to "Off",
+                            5 to "5m",
+                            10 to "10m",
+                            15 to "15m",
+                            30 to "30m",
+                        ).forEach { (value, label) ->
+                            val selected = reminderMinutesBefore == value
+                            Surface(
+                                onClick = { reminderMinutesBefore = value },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(2.dp))
 
                 Row(
@@ -1069,6 +1164,7 @@ private fun TaskEditorDialog(
                                     isDaily = isDaily,
                                     oneDayDate = if (isDaily) "" else oneDayDate,
                                     completedDates = initial?.completedDates ?: emptyList(),
+                                    reminderMinutesBefore = reminderMinutesBefore,
                                 )
                                 onSave(task)
                             }
