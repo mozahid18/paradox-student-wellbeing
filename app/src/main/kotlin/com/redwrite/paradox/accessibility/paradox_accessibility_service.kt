@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import com.redwrite.paradox.debug.DebugLogger
+import com.redwrite.paradox.features_logic.facebook.ReelsBlocker
 import com.redwrite.paradox.features_logic.settings.BlockerPreferences
 import com.redwrite.paradox.features_logic.settings.ShortsBlockMode
 import com.redwrite.paradox.features_logic.youtube.ShortsBlocker
@@ -13,32 +14,40 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    @Volatile private var youtubeForeground: Boolean = false
+    // স্টেট ভেরিয়েবল
     @Volatile private var lastBackTimestamp: Long = 0L
     @Volatile private var lastScanTimestamp: Long = 0L
     @Volatile private var lastInteractionTimestamp: Long = 0L
     @Volatile private var isChecking: Boolean = false
     private var retryCount: Int = 0
 
-    @Volatile private var currentShortSignature: String = ""
-    @Volatile private var pendingSignature: String = ""
-    @Volatile private var pendingSignatureStartTime: Long = 0L
-    private var watchFirstRetries = 0
+    // YouTube State
+    @Volatile private var currentYtSignature: String = ""
+    @Volatile private var pendingYtSignature: String = ""
+    @Volatile private var pendingYtSignatureStartTime: Long = 0L
+    private var ytRetries = 0
+
+    // Facebook State
+    @Volatile private var currentFbSignature: String = ""
+    @Volatile private var pendingFbSignature: String = ""
+    @Volatile private var pendingFbSignatureStartTime: Long = 0L
+    private var fbRetries = 0
 
     private val aggressiveCheckRunnable = object : Runnable {
         override fun run() {
             val now = System.currentTimeMillis()
-            if (!youtubeForeground || !BlockerPreferences.isYoutubeShortsEnabled(this@ParadoxAccessibilityService)) {
-                isChecking = false; retryCount = 0; return
-            }
-            if (now - lastBackTimestamp < POST_BACK_GRACE_MS) {
-                isChecking = false; retryCount = 0; return
+            val root = rootInActiveWindow ?: return
+            if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
+
+            val pkg = root.packageName?.toString() ?: return
+
+            if (pkg == YOUTUBE_PACKAGE && BlockerPreferences.isYoutubeShortsEnabled(this@ParadoxAccessibilityService) && ShortsBlocker.isShortsScreen(root)) {
+                triggerBack("Aggressive (YT)")
+                return
             }
 
-            val root = rootInActiveWindow
-            if (root != null && ShortsBlocker.isShortsScreen(root)) {
-                isChecking = false; retryCount = 0
-                triggerBack("Aggressive Mode")
+            if (pkg.contains("facebook") && BlockerPreferences.isFacebookReelsEnabled(this@ParadoxAccessibilityService) && ReelsBlocker.isReelsScreen(root)) {
+                triggerBack("Aggressive (FB)")
                 return
             }
 
@@ -51,85 +60,139 @@ class ParadoxAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val watchFirstCheckRunnable = object : Runnable {
+    private val ytWatchFirstCheckRunnable = object : Runnable {
         override fun run() {
-            if (!youtubeForeground) return
+            val root = rootInActiveWindow ?: return
+            if (root.packageName?.toString() != YOUTUBE_PACKAGE) return
             if (BlockerPreferences.getYoutubeShortsMode(this@ParadoxAccessibilityService) != ShortsBlockMode.WATCH_FIRST) return
 
-            val root = rootInActiveWindow ?: return
-            
             if (!ShortsBlocker.isShortsScreen(root)) {
-                currentShortSignature = ""
-                pendingSignature = ""
-                watchFirstRetries = 0
-                return
+                currentYtSignature = ""; pendingYtSignature = ""; ytRetries = 0; return
             }
 
             val dm = resources.displayMetrics
             val sig = ShortsBlocker.getShortSignature(root, dm.widthPixels, dm.heightPixels)
-            
-            // হ্যান্ডেলই না পাওয়া গেলে রিট্রাই করবে (যাতে UI লোড হতে সময় পায়)
+
             if (sig.isBlank() || sig == "|") {
-                if (watchFirstRetries < 5) {
-                    watchFirstRetries++
+                if (ytRetries < 5) {
+                    ytRetries++
                     mainHandler.postDelayed(this, 400)
                 }
                 return
             }
-            watchFirstRetries = 0 
+            ytRetries = 0
 
-            if (currentShortSignature.isEmpty()) {
-                // প্রথম ভিডিও সেভ হবে
-                currentShortSignature = sig
-                pendingSignature = ""
-                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST SHORT: $sig")
-            } else {
-                val currentHandle = currentShortSignature.substringBefore("|")
+            if (currentYtSignature.isEmpty()) {
+                currentYtSignature = sig
+                pendingYtSignature = ""
+                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST YT SHORT: $sig")
+            } else if (sig != currentYtSignature) {
+                val currentHandle = currentYtSignature.substringBefore("|")
                 val newHandle = sig.substringBefore("|")
 
-                // ⭐ সবচেয়ে সহজ লজিক: যদি হ্যান্ডেল আলাদা হয়, তবে কোনো দেরি নেই। সরাসরি ৩০০ms পর ব্যাক!
                 if (currentHandle != newHandle) {
-                    if (pendingSignature != sig) {
-                        pendingSignature = sig
-                        pendingSignatureStartTime = System.currentTimeMillis()
-                        if (DEBUG) DebugLogger.d(TAG, "Different Handle Detected: $sig. Waiting 300ms...")
+                    if (pendingYtSignature != sig) {
+                        pendingYtSignature = sig
+                        pendingYtSignatureStartTime = System.currentTimeMillis()
                         mainHandler.postDelayed(this, 300)
                     } else {
-                        if (System.currentTimeMillis() - pendingSignatureStartTime >= 250) {
-                            if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Different Handle) Old: $currentShortSignature | New: $sig")
-                            triggerBack("Watch First Mode")
+                        if (System.currentTimeMillis() - pendingYtSignatureStartTime >= 250) {
+                            triggerBack("Watch First (YT)")
                         } else {
                             mainHandler.postDelayed(this, 100)
                         }
                     }
-                } 
-                // যদি হ্যান্ডেল একই থাকে (একই চ্যানেলের ভিডিও), তবে টাইটেল চেক করবে
-                else if (sig != currentShortSignature) {
-                    val currentTitle = currentShortSignature.substringAfter("|")
+                } else {
+                    val currentTitle = currentYtSignature.substringAfter("|")
                     val newTitle = sig.substringAfter("|")
-
                     if (currentTitle.isBlank() && newTitle.isNotBlank()) {
-                        // প্রথম ভিডিওর টাইটেল দেরিতে লোড হলে সেটা আপডেট করে নিবে
-                        currentShortSignature = sig
-                        pendingSignature = ""
+                        currentYtSignature = sig; pendingYtSignature = ""
                     } else if (newTitle.isNotBlank() && currentTitle != newTitle) {
-                        // একই চ্যানেলের নতুন ভিডিও, ৫০০ms অপেক্ষা করবে
-                        if (pendingSignature != sig) {
-                            pendingSignature = sig
-                            pendingSignatureStartTime = System.currentTimeMillis()
+                        if (pendingYtSignature != sig) {
+                            pendingYtSignature = sig
+                            pendingYtSignatureStartTime = System.currentTimeMillis()
                             mainHandler.postDelayed(this, 500)
                         } else {
-                            if (System.currentTimeMillis() - pendingSignatureStartTime >= 450) {
-                                if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Same Handle, New Title) Old: $currentShortSignature | New: $sig")
-                                triggerBack("Watch First Mode")
+                            if (System.currentTimeMillis() - pendingYtSignatureStartTime >= 450) {
+                                triggerBack("Watch First (YT)")
                             } else {
                                 mainHandler.postDelayed(this, 100)
                             }
                         }
                     }
-                } else {
-                    pendingSignature = ""
                 }
+            } else {
+                pendingYtSignature = ""
+            }
+        }
+    }
+
+    private val fbWatchFirstCheckRunnable = object : Runnable {
+        override fun run() {
+            val root = rootInActiveWindow ?: return
+            if (!root.packageName?.toString()?.contains("facebook")!!) return
+            if (BlockerPreferences.getFacebookReelsMode(this@ParadoxAccessibilityService) != ShortsBlockMode.WATCH_FIRST) return
+
+            if (!ReelsBlocker.isReelsScreen(root)) {
+                currentFbSignature = ""; pendingFbSignature = ""; fbRetries = 0; return
+            }
+
+            val dm = resources.displayMetrics
+            val sig = ReelsBlocker.getReelSignature(root, dm.widthPixels, dm.heightPixels)
+
+            if (sig.isBlank() || sig == "|") {
+                if (fbRetries < 5) {
+                    fbRetries++
+                    if (DEBUG) DebugLogger.d(TAG, "FB Sig empty (Retry $fbRetries). Waiting 400ms...")
+                    mainHandler.postDelayed(this, 400)
+                }
+                return
+            }
+            fbRetries = 0
+
+            if (currentFbSignature.isEmpty()) {
+                currentFbSignature = sig
+                pendingFbSignature = ""
+                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST FB REEL: $sig")
+            } else if (sig != currentFbSignature) {
+                val currentHandle = currentFbSignature.substringBefore("|")
+                val newHandle = sig.substringBefore("|")
+
+                if (currentHandle != newHandle) {
+                    if (pendingFbSignature != sig) {
+                        pendingFbSignature = sig
+                        pendingFbSignatureStartTime = System.currentTimeMillis()
+                        if (DEBUG) DebugLogger.d(TAG, "Different Handle Detected: $sig. Waiting 300ms...")
+                        mainHandler.postDelayed(this, 300)
+                    } else {
+                        if (System.currentTimeMillis() - pendingFbSignatureStartTime >= 250) {
+                            if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Different Handle) Old: $currentFbSignature | New: $sig")
+                            triggerBack("Watch First (FB)")
+                        } else {
+                            mainHandler.postDelayed(this, 100)
+                        }
+                    }
+                } else {
+                    val currentTitle = currentFbSignature.substringAfter("|")
+                    val newTitle = sig.substringAfter("|")
+                    if (currentTitle.isBlank() && newTitle.isNotBlank()) {
+                        currentFbSignature = sig; pendingFbSignature = ""
+                    } else if (newTitle.isNotBlank() && currentTitle != newTitle) {
+                        if (pendingFbSignature != sig) {
+                            pendingFbSignature = sig
+                            pendingFbSignatureStartTime = System.currentTimeMillis()
+                            mainHandler.postDelayed(this, 500)
+                        } else {
+                            if (System.currentTimeMillis() - pendingFbSignatureStartTime >= 450) {
+                                triggerBack("Watch First (FB)")
+                            } else {
+                                mainHandler.postDelayed(this, 100)
+                            }
+                        }
+                    }
+                }
+            } else {
+                pendingFbSignature = ""
             }
         }
     }
@@ -141,32 +204,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val packageName = event.packageName?.toString() ?: return
-
-        if (packageName != YOUTUBE_PACKAGE && packageName != "com.android.systemui") {
-            if (youtubeForeground) {
-                youtubeForeground = false
-                currentShortSignature = "" 
-                cancelPendingWork()
-            }
-            return
-        }
-
-        if (packageName == YOUTUBE_PACKAGE && !youtubeForeground) {
-            youtubeForeground = true
-            lastInteractionTimestamp = System.currentTimeMillis()
-        }
-
-        if (packageName != YOUTUBE_PACKAGE) return 
-
-        if (!BlockerPreferences.isYoutubeShortsEnabled(this)) {
-            if (youtubeForeground) {
-                youtubeForeground = false
-                currentShortSignature = ""
-                cancelPendingWork()
-            }
-            return
-        }
 
         val now = System.currentTimeMillis()
         if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
@@ -175,33 +212,40 @@ class ParadoxAccessibilityService : AccessibilityService() {
             lastInteractionTimestamp = now
         }
 
-        val mode = BlockerPreferences.getYoutubeShortsMode(this)
+        // rootInActiveWindow চেক করা হচ্ছে (এটি সবচেয়ে নির্ভরযোগ্য)
+        val root = rootInActiveWindow ?: return
+        val pkg = root.packageName?.toString() ?: return
 
-        if (mode == ShortsBlockMode.AGGRESSIVE) {
-            val className = event.className?.toString()?.lowercase().orEmpty()
-            if (className.isNotEmpty() && (className.contains("reel") || className.contains("shorts"))) {
-                triggerBack("Aggressive Classname Match")
-                return
-            }
-
-            if (!shouldScanNow(now)) return
-            lastScanTimestamp = now
-
-            when (event.eventType) {
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-                AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+        if (pkg == YOUTUBE_PACKAGE && BlockerPreferences.isYoutubeShortsEnabled(this)) {
+            val mode = BlockerPreferences.getYoutubeShortsMode(this)
+            if (mode == ShortsBlockMode.AGGRESSIVE) {
+                if (shouldScanNow(now)) {
+                    lastScanTimestamp = now
                     scheduleAggressiveCheck()
                 }
+            } else {
+                if (event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+                    if (pendingYtSignature.isEmpty()) {
+                        mainHandler.removeCallbacks(ytWatchFirstCheckRunnable)
+                        mainHandler.postDelayed(ytWatchFirstCheckRunnable, 400)
+                    }
+                }
             }
-        } 
-        else {
-            when (event.eventType) {
-                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-                AccessibilityEvent.TYPE_VIEW_SCROLLED,
-                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
-                    mainHandler.removeCallbacks(watchFirstCheckRunnable)
-                    mainHandler.postDelayed(watchFirstCheckRunnable, 400)
+        }
+
+        if (pkg.contains("facebook") && BlockerPreferences.isFacebookReelsEnabled(this)) {
+            val mode = BlockerPreferences.getFacebookReelsMode(this)
+            if (mode == ShortsBlockMode.AGGRESSIVE) {
+                if (shouldScanNow(now)) {
+                    lastScanTimestamp = now
+                    scheduleAggressiveCheck()
+                }
+            } else {
+                if (event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+                    if (pendingFbSignature.isEmpty()) {
+                        mainHandler.removeCallbacks(fbWatchFirstCheckRunnable)
+                        mainHandler.postDelayed(fbWatchFirstCheckRunnable, 400)
+                    }
                 }
             }
         }
@@ -214,20 +258,11 @@ class ParadoxAccessibilityService : AccessibilityService() {
     }
 
     private fun scheduleAggressiveCheck() {
-        if (isChecking || !youtubeForeground) return
+        if (isChecking) return
         isChecking = true
         retryCount = 0
         mainHandler.removeCallbacks(aggressiveCheckRunnable)
         mainHandler.post(aggressiveCheckRunnable)
-    }
-
-    private fun cancelPendingWork() {
-        mainHandler.removeCallbacks(aggressiveCheckRunnable)
-        mainHandler.removeCallbacks(watchFirstCheckRunnable)
-        isChecking = false
-        retryCount = 0
-        pendingSignature = ""
-        watchFirstRetries = 0
     }
 
     private fun triggerBack(reason: String) {
@@ -235,28 +270,26 @@ class ParadoxAccessibilityService : AccessibilityService() {
         if (now - lastBackTimestamp < BLOCK_COOLDOWN_MS) return
         lastBackTimestamp = now
         
-        currentShortSignature = ""
-        pendingSignature = ""
-        watchFirstRetries = 0
+        // রিসেট
+        currentYtSignature = ""; pendingYtSignature = ""; ytRetries = 0
+        currentFbSignature = ""; pendingFbSignature = ""; fbRetries = 0
+        isChecking = false; retryCount = 0
+        mainHandler.removeCallbacks(ytWatchFirstCheckRunnable)
+        mainHandler.removeCallbacks(fbWatchFirstCheckRunnable)
         
         performGlobalAction(GLOBAL_ACTION_BACK)
         if (DEBUG) DebugLogger.e(TAG, "⚠️ BACK TRIGGERED! Reason: $reason")
     }
 
-    override fun onInterrupt() {
-        cancelPendingWork()
-    }
-
-    override fun onDestroy() {
-        cancelPendingWork()
-        super.onDestroy()
-    }
+    override fun onInterrupt() {}
+    override fun onDestroy() { super.onDestroy() }
 
     companion object {
         private const val TAG = "ParadoxService"
         private const val DEBUG = true 
 
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+        
         private const val BLOCK_COOLDOWN_MS = 800L
         private const val POST_BACK_GRACE_MS = 1500L
         private const val AGGRESSIVE_WINDOW_MS = 3000L

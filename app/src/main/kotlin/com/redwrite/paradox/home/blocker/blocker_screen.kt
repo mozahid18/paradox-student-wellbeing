@@ -33,19 +33,18 @@ fun BlockerScreen(
 ) {
     val context = LocalContext.current
 
-    var youtubeShortsEnabled by remember {
-        mutableStateOf(BlockerPreferences.isYoutubeShortsEnabled(context))
-    }
-    var blockMode by remember {
-        mutableStateOf(BlockerPreferences.getYoutubeShortsMode(context))
-    }
+    var ytEnabled by remember { mutableStateOf(BlockerPreferences.isYoutubeShortsEnabled(context)) }
+    var ytMode by remember { mutableStateOf(BlockerPreferences.getYoutubeShortsMode(context)) }
+    
+    var fbEnabled by remember { mutableStateOf(BlockerPreferences.isFacebookReelsEnabled(context)) }
+    var fbMode by remember { mutableStateOf(BlockerPreferences.getFacebookReelsMode(context)) }
 
     BackHandler(enabled = true) { onBack() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Shorts Blocker", fontWeight = FontWeight.Bold) },
+                title = { Text("Shorts & Reels Blocker", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -67,9 +66,7 @@ fun BlockerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!isAccessibilityEnabled) {
-                item {
-                    WarningBanner(onOpenSettings = onOpenAccessibilitySettings)
-                }
+                item { WarningBanner(onOpenSettings = onOpenAccessibilitySettings) }
             }
 
             item {
@@ -83,115 +80,145 @@ fun BlockerScreen(
                 )
             }
 
+            // YouTube Shorts Card
             item {
-                ElevatedCard(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isAccessibilityEnabled) Color(0xFFE53935).copy(alpha = 0.12f) else Color.Gray.copy(alpha = 0.1f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayCircle,
-                                    contentDescription = null,
-                                    tint = if (isAccessibilityEnabled) Color(0xFFE53935) else Color.Gray,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "YouTube Shorts",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = if (isAccessibilityEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                                Text(
-                                    text = "Auto-close Shorts feed",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = youtubeShortsEnabled,
-                                onCheckedChange = { enabled ->
-                                    youtubeShortsEnabled = enabled
-                                    BlockerPreferences.setYoutubeShortsEnabled(context, enabled)
-                                },
-                                enabled = isAccessibilityEnabled,
-                            )
-                        }
-
-                        // Aggressive vs Watch First Selection
-                        if (youtubeShortsEnabled && isAccessibilityEnabled) {
-                            Spacer(Modifier.height(16.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                            Spacer(Modifier.height(12.dp))
-                            
-                            Text(
-                                text = "Blocking Mode",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(
-                                    selected = blockMode == ShortsBlockMode.AGGRESSIVE,
-                                    onClick = { 
-                                        blockMode = ShortsBlockMode.AGGRESSIVE
-                                        BlockerPreferences.setYoutubeShortsMode(context, blockMode)
-                                    },
-                                    label = { Text("Aggressive", fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                FilterChip(
-                                    selected = blockMode == ShortsBlockMode.WATCH_FIRST,
-                                    onClick = { 
-                                        blockMode = ShortsBlockMode.WATCH_FIRST
-                                        BlockerPreferences.setYoutubeShortsMode(context, blockMode)
-                                    },
-                                    label = { Text("Watch First", fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
+                BlockerCard(
+                    icon = Icons.Default.PlayCircle,
+                    iconTint = Color(0xFFE53935),
+                    iconBg = Color(0xFFE53935).copy(alpha = 0.12f),
+                    title = "YouTube Shorts",
+                    enabled = ytEnabled,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    mode = ytMode,
+                    onToggle = { enabled ->
+                        ytEnabled = enabled
+                        BlockerPreferences.setYoutubeShortsEnabled(context, enabled)
+                    },
+                    onModeChange = { mode ->
+                        ytMode = mode
+                        BlockerPreferences.setYoutubeShortsMode(context, mode)
                     }
-                }
+                )
             }
 
+            // Facebook Reels Card
             item {
-                ToggleCard(
+                BlockerCard(
                     icon = Icons.Default.ThumbUp,
                     iconTint = Color(0xFF1565C0),
                     iconBg = Color(0xFF1565C0).copy(alpha = 0.12f),
                     title = "Facebook Reels",
-                    subtitle = "Coming soon",
-                    checked = false,
-                    enabled = false,
-                    onToggle = { }
+                    enabled = fbEnabled,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    mode = fbMode,
+                    onToggle = { enabled ->
+                        fbEnabled = enabled
+                        BlockerPreferences.setFacebookReelsEnabled(context, enabled)
+                    },
+                    onModeChange = { mode ->
+                        fbMode = mode
+                        BlockerPreferences.setFacebookReelsMode(context, mode)
+                    }
                 )
             }
 
             item {
                 Text(
-                    text = "Watch First mode allows you to watch the current Short. When you scroll to the next one, it will auto-back.",
+                    text = "Watch First mode allows you to watch the current video. When you scroll to the next one, it will auto-back.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockerCard(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    enabled: Boolean,
+    isAccessibilityEnabled: Boolean,
+    mode: ShortsBlockMode,
+    onToggle: (Boolean) -> Unit,
+    onModeChange: (ShortsBlockMode) -> Unit
+) {
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isAccessibilityEnabled) iconBg else Color.Gray.copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isAccessibilityEnabled) iconTint else Color.Gray,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = if (isAccessibilityEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Text(
+                        text = "Auto-close feed",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    enabled = isAccessibilityEnabled,
+                )
+            }
+
+            if (enabled && isAccessibilityEnabled) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                
+                Text(
+                    text = "Blocking Mode",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = mode == ShortsBlockMode.AGGRESSIVE,
+                        onClick = { onModeChange(ShortsBlockMode.AGGRESSIVE) },
+                        label = { Text("Aggressive", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = mode == ShortsBlockMode.WATCH_FIRST,
+                        onClick = { onModeChange(ShortsBlockMode.WATCH_FIRST) },
+                        label = { Text("Watch First", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -229,65 +256,6 @@ private fun WarningBanner(onOpenSettings: () -> Unit) {
             TextButton(onClick = onOpenSettings) {
                 Text("Open Accessibility Settings", fontWeight = FontWeight.SemiBold)
             }
-        }
-    }
-}
-
-@Composable
-private fun ToggleCard(
-    icon: ImageVector,
-    iconTint: Color,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit,
-) {
-    ElevatedCard(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (enabled) iconBg else iconBg.copy(alpha = 0.4f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (enabled) iconTint else iconTint.copy(alpha = 0.5f),
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onToggle,
-                enabled = enabled,
-            )
         }
     }
 }

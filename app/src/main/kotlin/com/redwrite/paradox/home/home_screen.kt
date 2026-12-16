@@ -21,11 +21,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.redwrite.paradox.home.todo.TodayTasksCard
+import com.redwrite.paradox.home.todo.TodoTask
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     isAccessibilityEnabled: Boolean,
+    tasks: List<TodoTask>,
+    onToggleTask: (TodoTask) -> Unit,
+    onOpenTodoScreen: () -> Unit,
     onRefreshStatus: () -> Unit,
     onOpenDebugConsole: () -> Unit,
     onOpenBlocker: () -> Unit,
@@ -60,9 +65,9 @@ fun HomeScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
-                )
+                ),
             )
-        }
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
@@ -71,14 +76,27 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // ১. Service status banner — শুধু inactive অবস্থায় দেখাবে
+            if (!isAccessibilityEnabled) {
+                item {
+                    StatusBanner(
+                        isActive = false,
+                        onRefreshStatus = onRefreshStatus,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    )
+                }
+            }
+
+            // ২. Today's Tasks
             item {
-                StatusBanner(
-                    isActive = isAccessibilityEnabled,
-                    onRefreshStatus = onRefreshStatus,
-                    onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                TodayTasksCard(
+                    tasks = tasks,
+                    onToggleTask = onToggleTask,
+                    onOpenTodo = onOpenTodoScreen,
                 )
             }
 
+            // ৩. Features
             item {
                 Text(
                     text = "Features",
