@@ -14,7 +14,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // স্টেট ভেরিয়েবল
     @Volatile private var lastBackTimestamp: Long = 0L
     @Volatile private var lastScanTimestamp: Long = 0L
     @Volatile private var lastInteractionTimestamp: Long = 0L
@@ -40,13 +39,14 @@ class ParadoxAccessibilityService : AccessibilityService() {
             if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
 
             val pkg = root.packageName?.toString() ?: return
+            val screenHeight = resources.displayMetrics.heightPixels
 
             if (pkg == YOUTUBE_PACKAGE && BlockerPreferences.isYoutubeShortsEnabled(this@ParadoxAccessibilityService) && ShortsBlocker.isShortsScreen(root)) {
                 triggerBack("Aggressive (YT)")
                 return
             }
 
-            if (pkg.contains("facebook") && BlockerPreferences.isFacebookReelsEnabled(this@ParadoxAccessibilityService) && ReelsBlocker.isReelsScreen(root)) {
+            if (pkg.contains("facebook") && BlockerPreferences.isFacebookReelsEnabled(this@ParadoxAccessibilityService) && ReelsBlocker.isReelsScreen(root, screenHeight)) {
                 triggerBack("Aggressive (FB)")
                 return
             }
@@ -77,6 +77,8 @@ class ParadoxAccessibilityService : AccessibilityService() {
                 if (ytRetries < 5) {
                     ytRetries++
                     mainHandler.postDelayed(this, 400)
+                } else {
+                    ytRetries = 0
                 }
                 return
             }
@@ -133,11 +135,12 @@ class ParadoxAccessibilityService : AccessibilityService() {
             if (!root.packageName?.toString()?.contains("facebook")!!) return
             if (BlockerPreferences.getFacebookReelsMode(this@ParadoxAccessibilityService) != ShortsBlockMode.WATCH_FIRST) return
 
-            if (!ReelsBlocker.isReelsScreen(root)) {
+            val dm = resources.displayMetrics
+
+            if (!ReelsBlocker.isReelsScreen(root, dm.heightPixels)) {
                 currentFbSignature = ""; pendingFbSignature = ""; fbRetries = 0; return
             }
 
-            val dm = resources.displayMetrics
             val sig = ReelsBlocker.getReelSignature(root, dm.widthPixels, dm.heightPixels)
 
             if (sig.isBlank() || sig == "|") {
@@ -145,6 +148,8 @@ class ParadoxAccessibilityService : AccessibilityService() {
                     fbRetries++
                     if (DEBUG) DebugLogger.d(TAG, "FB Sig empty (Retry $fbRetries). Waiting 400ms...")
                     mainHandler.postDelayed(this, 400)
+                } else {
+                    fbRetries = 0
                 }
                 return
             }
@@ -205,14 +210,39 @@ class ParadoxAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
 
+        // ═══════════════════════════════════════════════════════════
+        // FAST PATH — NO IPC, NO HEAVY WORK
+        // ═══════════════════════════════════════════════════════════
+        val eventPkg = event.packageName?.toString() ?: return
+
+        if (eventPkg == packageName) return
+
+        val isYtPackage = eventPkg == YOUTUBE_PACKAGE
+        val isFbPackage = eventPkg.contains("facebook")
+        if (!isYtPackage && !isFbPackage) return
+
+        val eventType = event.eventType
+        val isRelevantType = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+                eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        if (!isRelevantType) return
+
+        val isYtEnabled = isYtPackage && BlockerPreferences.isYoutubeShortsEnabled(this)
+        val isFbEnabled = isFbPackage && BlockerPreferences.isFacebookReelsEnabled(this)
+        if (!isYtEnabled && !isFbEnabled) return
+
         val now = System.currentTimeMillis()
         if (now - lastBackTimestamp < POST_BACK_GRACE_MS) return
 
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             lastInteractionTimestamp = now
         }
 
-        // rootInActiveWindow চেক করা হচ্ছে (এটি সবচেয়ে নির্ভরযোগ্য)
+        // ═══════════════════════════════════════════════════════════
+        // SLOW PATH — only reached for YouTube/Facebook events
+        // ═══════════════════════════════════════════════════════════
         val root = rootInActiveWindow ?: return
         val pkg = root.packageName?.toString() ?: return
 
@@ -224,8 +254,14 @@ class ParadoxAccessibilityService : AccessibilityService() {
                     scheduleAggressiveCheck()
                 }
             } else {
-                if (event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+                if (eventType in listOf(
+                        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_CLICKED,
+                    )) {
                     if (pendingYtSignature.isEmpty()) {
+                        ytRetries = 0
                         mainHandler.removeCallbacks(ytWatchFirstCheckRunnable)
                         mainHandler.postDelayed(ytWatchFirstCheckRunnable, 400)
                     }
@@ -241,8 +277,14 @@ class ParadoxAccessibilityService : AccessibilityService() {
                     scheduleAggressiveCheck()
                 }
             } else {
-                if (event.eventType in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+                if (eventType in listOf(
+                        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_SCROLLED,
+                        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                        AccessibilityEvent.TYPE_VIEW_CLICKED,
+                    )) {
                     if (pendingFbSignature.isEmpty()) {
+                        fbRetries = 0
                         mainHandler.removeCallbacks(fbWatchFirstCheckRunnable)
                         mainHandler.postDelayed(fbWatchFirstCheckRunnable, 400)
                     }
@@ -269,14 +311,13 @@ class ParadoxAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastBackTimestamp < BLOCK_COOLDOWN_MS) return
         lastBackTimestamp = now
-        
-        // রিসেট
+
         currentYtSignature = ""; pendingYtSignature = ""; ytRetries = 0
         currentFbSignature = ""; pendingFbSignature = ""; fbRetries = 0
         isChecking = false; retryCount = 0
         mainHandler.removeCallbacks(ytWatchFirstCheckRunnable)
         mainHandler.removeCallbacks(fbWatchFirstCheckRunnable)
-        
+
         performGlobalAction(GLOBAL_ACTION_BACK)
         if (DEBUG) DebugLogger.e(TAG, "⚠️ BACK TRIGGERED! Reason: $reason")
     }
@@ -286,10 +327,10 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "ParadoxService"
-        private const val DEBUG = true 
+        private const val DEBUG = false
 
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
-        
+
         private const val BLOCK_COOLDOWN_MS = 800L
         private const val POST_BACK_GRACE_MS = 1500L
         private const val AGGRESSIVE_WINDOW_MS = 3000L

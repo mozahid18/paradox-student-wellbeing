@@ -3,7 +3,6 @@ package com.redwrite.paradox.home.permission
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,10 +11,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Accessibility
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import com.redwrite.paradox.home.focus.DndHelper
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,9 +36,25 @@ fun PermissionScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    var dndAccessGranted by remember { mutableStateOf(DndHelper.isAccessGranted(context)) }
 
-    BackHandler(enabled = true) { onBack() }
+    // Poll every 2s — user may toggle these from Settings and return.
+    // Cancelled automatically when the screen leaves composition.
+    LaunchedEffect(Unit) {
+        while (true) {
+            notificationsEnabled =
+                NotificationManagerCompat.from(context).areNotificationsEnabled()
+            dndAccessGranted = DndHelper.isAccessGranted(context)
+            delay(2000)
+        }
+    }
+
+    // NOTE: System back is handled by MainActivity's top-level BackHandler.
+    // No local BackHandler is needed here — avoids redundancy and keeps
+    // animation behavior consistent.
 
     Scaffold(
         topBar = {
@@ -99,9 +117,24 @@ fun PermissionScreen(
                     subtitle = if (notificationsEnabled)
                         "Granted — used for reminders"
                     else
-                        "Used for Do Not Disturb reminders",
+                        "Used for task reminders",
                     granted = notificationsEnabled,
                     onClick = { openAppNotificationSettings(context) },
+                )
+            }
+
+            item {
+                PermissionRow(
+                    icon = Icons.Default.DoNotDisturbOn,
+                    iconTint = Color(0xFF43A047),
+                    iconBg = Color(0xFF43A047).copy(alpha = 0.12f),
+                    title = "Do Not Disturb access",
+                    subtitle = if (dndAccessGranted)
+                        "Granted — used for Focus Timer"
+                    else
+                        "Required for Focus Timer DND",
+                    granted = dndAccessGranted,
+                    onClick = { DndHelper.openAccessSettings(context) },
                 )
             }
 

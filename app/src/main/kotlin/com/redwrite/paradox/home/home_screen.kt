@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.redwrite.paradox.home.focus.ActiveFocusSession
+import com.redwrite.paradox.home.focus.FocusTimerCard
 import com.redwrite.paradox.home.todo.TodayTasksCard
 import com.redwrite.paradox.home.todo.TodoTask
 
@@ -29,8 +31,10 @@ import com.redwrite.paradox.home.todo.TodoTask
 fun HomeScreen(
     isAccessibilityEnabled: Boolean,
     tasks: List<TodoTask>,
+    activeFocusSession: ActiveFocusSession?,
     onToggleTask: (TodoTask) -> Unit,
     onOpenTodoScreen: () -> Unit,
+    onOpenFocusScreen: () -> Unit,
     onRefreshStatus: () -> Unit,
     onOpenDebugConsole: () -> Unit,
     onOpenBlocker: () -> Unit,
@@ -105,12 +109,20 @@ fun HomeScreen(
                 )
             }
 
+            // Focus Timer — Features list-এর প্রথম card
+            item {
+                FocusTimerCard(
+                    activeSession = activeFocusSession,
+                    onOpenFocus = onOpenFocusScreen,
+                )
+            }
+
             item {
                 FeatureCard(
                     icon = Icons.Default.PlayCircle,
                     iconTint = Color(0xFFE53935),
                     iconBg = Color(0xFFE53935).copy(alpha = 0.12f),
-                    title = "Shorts Blocker",
+                    title = "Focus Mode",
                     subtitle = "Block YouTube Shorts & Facebook Reels",
                     onClick = onOpenBlocker,
                 )
