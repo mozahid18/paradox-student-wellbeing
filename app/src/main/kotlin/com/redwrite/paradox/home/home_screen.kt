@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Security
@@ -36,7 +35,6 @@ fun HomeScreen(
     onOpenTodoScreen: () -> Unit,
     onOpenFocusScreen: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onOpenDebugConsole: () -> Unit,
     onOpenBlocker: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
@@ -55,15 +53,6 @@ fun HomeScreen(
                             text = "Student Wellbeing",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenDebugConsole) {
-                        Icon(
-                            imageVector = Icons.Default.BugReport,
-                            contentDescription = "Debug Console",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
@@ -122,7 +111,7 @@ fun HomeScreen(
                     icon = Icons.Default.PlayCircle,
                     iconTint = Color(0xFFE53935),
                     iconBg = Color(0xFFE53935).copy(alpha = 0.12f),
-                    title = "Focus Mode",
+                    title = "Blocker Mode",
                     subtitle = "Block YouTube Shorts & Facebook Reels",
                     onClick = onOpenBlocker,
                 )
@@ -134,14 +123,14 @@ fun HomeScreen(
                     iconTint = Color(0xFF1E88E5),
                     iconBg = Color(0xFF1E88E5).copy(alpha = 0.12f),
                     title = "Permissions",
-                    subtitle = "Manage accessibility & other permissions",
+                    subtitle = "Manage accessibility & others",
                     onClick = onOpenPermissions,
                 )
             }
 
             item {
                 Text(
-                    text = "More wellbeing features coming soon: streak tracking, DND mode, focus timer.",
+                    text = "Every focused minute today is one step closer to your goals.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),

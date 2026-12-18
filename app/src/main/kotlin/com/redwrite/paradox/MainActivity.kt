@@ -34,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.redwrite.paradox.debug.DebugConsoleScreen
 import com.redwrite.paradox.home.HomeScreen
 import com.redwrite.paradox.home.blocker.BlockerScreen
 import com.redwrite.paradox.home.focus.ActiveFocusSession
@@ -172,7 +171,6 @@ class MainActivity : ComponentActivity() {
                             onOpenTodoScreen = { currentScreen = AppScreen.TODO },
                             onOpenFocusScreen = { currentScreen = AppScreen.FOCUS },
                             onRefreshStatus = { checkAccessibilityServiceStatus() },
-                            onOpenDebugConsole = { currentScreen = AppScreen.DEBUG },
                             onOpenBlocker = { currentScreen = AppScreen.BLOCKER },
                             onOpenPermissions = { currentScreen = AppScreen.PERMISSION },
                             onOpenAccessibilitySettings = { openAccessibilitySettings() },
@@ -208,10 +206,6 @@ class MainActivity : ComponentActivity() {
 
                         AppScreen.PERMISSION -> PermissionScreen(
                             isAccessibilityEnabled = isAccessibilityServiceEnabled,
-                            onBack = { currentScreen = AppScreen.HOME },
-                        )
-
-                        AppScreen.DEBUG -> DebugConsoleScreen(
                             onBack = { currentScreen = AppScreen.HOME },
                         )
                     }
@@ -438,7 +432,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class AppScreen { HOME, TODO, FOCUS, BLOCKER, PERMISSION, DEBUG }
+private enum class AppScreen { HOME, TODO, FOCUS, BLOCKER, PERMISSION }
 
 private val screenDepth: Map<AppScreen, Int> = mapOf(
     AppScreen.HOME to 0,
@@ -446,5 +440,4 @@ private val screenDepth: Map<AppScreen, Int> = mapOf(
     AppScreen.FOCUS to 1,
     AppScreen.BLOCKER to 1,
     AppScreen.PERMISSION to 1,
-    AppScreen.DEBUG to 1,
 )

@@ -3,15 +3,11 @@ package com.redwrite.paradox.features_logic.facebook
 import android.content.res.Resources
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
-import com.redwrite.paradox.debug.DebugLogger
 import java.util.ArrayDeque
 
 object ReelsBlocker {
 
-    private const val TAG = "ReelsBlocker"
-    private const val DEBUG = true
-
-    // ফেসবুকের UI বড় হওয়ায় লিমিট বাড়ানো হয়েছে
+    // ফেসবুকের UI বড় হওয়ায় লিমিট বাড়ানো হয়েছে
     private const val MAX_DEPTH = 40
     private const val MAX_NODES = 1000
 
@@ -59,7 +55,7 @@ object ReelsBlocker {
         val text = node.text?.toString()?.lowercase().orEmpty()
         val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
 
-        // TalkBack অনুযায়ী "Reels, selected" বা অনুরূপ থাকলে
+        // TalkBack অনুযায়ী "Reels, selected" বা অনুরূপ থাকলে
         if ((desc.contains("reel") || text.contains("reel")) &&
             (desc.contains("selected") || text.contains("selected"))
         ) {
@@ -70,7 +66,7 @@ object ReelsBlocker {
         if (node.isSelected || node.isChecked) {
             if (hasReelKeyword(node)) return true
 
-            // Child (depth 1-2) চেক: অনেক সময় Tab container selected থাকে, ভেতরে TextView "Reels" থাকে
+            // Child (depth 1-2) চেক: অনেক সময় Tab container selected থাকে, ভেতরে TextView "Reels" থাকে
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
                 if (hasReelKeyword(child)) return true
@@ -85,7 +81,7 @@ object ReelsBlocker {
             if (parent != null && hasReelKeyword(parent)) return true
         }
 
-        // নোডে "reel" কীওয়ার্ড থাকলে এবং এটি bottom area-তে হলে প্যারেন্ট selected কি না চেক
+        // নোডে "reel" কীওয়ার্ড থাকলে এবং এটি bottom area-তে হলে প্যারেন্ট selected কি না চেক
         if (hasReelKeyword(node)) {
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
@@ -120,7 +116,7 @@ object ReelsBlocker {
 
         val visibleTexts = mutableListOf<Pair<String, Rect>>()
 
-        // Bottom nav bar বাদ দেওয়ার জন্য 0.90H ব্যবহার করা হয়েছে
+        // Bottom nav bar বাদ দেওয়ার জন্য 0.90H ব্যবহার করা হয়েছে
         val topLimit = screenHeight * 0.4
         val bottomLimit = screenHeight * 0.90
 
@@ -165,7 +161,6 @@ object ReelsBlocker {
             if (isValidHandle(text)) {
                 bestHandle = cleanHandle(text)
                 handleBounds = bounds
-                if (DEBUG) DebugLogger.d(TAG, "FOUND HANDLE: '$bestHandle' | Y: ${bounds.top}-${bounds.bottom}")
                 break
             }
         }
@@ -176,27 +171,20 @@ object ReelsBlocker {
                 if (bounds.top >= handleBounds.bottom - 10) {
                     if (isValidTitle(text)) {
                         bestTitle = text
-                        if (DEBUG) DebugLogger.d(TAG, "FOUND TITLE: '$bestTitle' | Y: ${bounds.top}-${bounds.bottom}")
                         break
-                    } else {
-                        if (DEBUG) DebugLogger.d(TAG, "Ignored Node: '$text'")
                     }
                 }
             }
         }
 
         if (bestHandle.isNotEmpty()) {
-            val sig = "$bestHandle|$bestTitle"
-            if (DEBUG) DebugLogger.d(TAG, "FINAL SIGNATURE: $sig")
-            return sig
+            return "$bestHandle|$bestTitle"
         }
 
-        // Fallback: হ্যান্ডেল না পাওয়া গেলে রিলের দৃশ্যমান টেক্সট দিয়ে সিগনেচার তৈরি
+        // Fallback: হ্যান্ডেল না পাওয়া গেলে রিলের দৃশ্যমান টেক্সট দিয়ে সিগনেচার তৈরি
         val fallbackText = sortedTexts.firstOrNull { isValidTitle(it.first) }?.first ?: ""
         if (fallbackText.isNotEmpty()) {
-            val sig = "__fallback__|$fallbackText"
-            if (DEBUG) DebugLogger.d(TAG, "FALLBACK SIGNATURE: $sig")
-            return sig
+            return "__fallback__|$fallbackText"
         }
 
         return ""

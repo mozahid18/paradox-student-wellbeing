@@ -2,13 +2,9 @@ package com.redwrite.paradox.features_logic.youtube
 
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
-import com.redwrite.paradox.debug.DebugLogger
 import java.util.ArrayDeque
 
 object ShortsBlocker {
-
-    private const val TAG = "ShortsBlocker"
-    private const val DEBUG = true 
 
     private const val MAX_DEPTH = 25
     private const val MAX_NODES = 400
@@ -99,7 +95,6 @@ object ShortsBlocker {
             if (text.startsWith("@") && text.length > 1) {
                 bestHandle = text.substring(1).trim()
                 handleBounds = bounds
-                if (DEBUG) DebugLogger.d(TAG, "FOUND HANDLE: '$bestHandle' | Y: ${bounds.top}-${bounds.bottom}")
                 break
             }
         }
@@ -110,22 +105,15 @@ object ShortsBlocker {
                 if (bounds.top >= handleBounds.bottom - 20) {
                     if (isValidTitle(text)) {
                         bestTitle = text
-                        if (DEBUG) DebugLogger.d(TAG, "FOUND TITLE: '$bestTitle' | Y: ${bounds.top}-${bounds.bottom}")
                         break
-                    } else {
-                        if (DEBUG) DebugLogger.d(TAG, "Ignored Node: '$text'")
                     }
-                } else {
-                    if (DEBUG) DebugLogger.d(TAG, "Ignored (Above Handle): '$text'")
                 }
             }
         }
         
         // হ্যান্ডেল পেলেই সিগনেচার তৈরি হবে। টাইটেল না পেলে কোনো সমস্যা নেই।
         if (bestHandle.isNotEmpty()) {
-            val sig = "$bestHandle|$bestTitle"
-            if (DEBUG) DebugLogger.d(TAG, "FINAL SIGNATURE: $sig")
-            return sig
+            return "$bestHandle|$bestTitle"
         }
         
         return ""

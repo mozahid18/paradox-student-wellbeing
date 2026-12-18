@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
-import com.redwrite.paradox.debug.DebugLogger
 import com.redwrite.paradox.features_logic.facebook.ReelsBlocker
 import com.redwrite.paradox.features_logic.settings.BlockerPreferences
 import com.redwrite.paradox.features_logic.settings.ShortsBlockMode
@@ -42,12 +41,12 @@ class ParadoxAccessibilityService : AccessibilityService() {
             val screenHeight = resources.displayMetrics.heightPixels
 
             if (pkg == YOUTUBE_PACKAGE && BlockerPreferences.isYoutubeShortsEnabled(this@ParadoxAccessibilityService) && ShortsBlocker.isShortsScreen(root)) {
-                triggerBack("Aggressive (YT)")
+                triggerBack()
                 return
             }
 
             if (pkg.contains("facebook") && BlockerPreferences.isFacebookReelsEnabled(this@ParadoxAccessibilityService) && ReelsBlocker.isReelsScreen(root, screenHeight)) {
-                triggerBack("Aggressive (FB)")
+                triggerBack()
                 return
             }
 
@@ -87,7 +86,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
             if (currentYtSignature.isEmpty()) {
                 currentYtSignature = sig
                 pendingYtSignature = ""
-                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST YT SHORT: $sig")
             } else if (sig != currentYtSignature) {
                 val currentHandle = currentYtSignature.substringBefore("|")
                 val newHandle = sig.substringBefore("|")
@@ -99,7 +97,7 @@ class ParadoxAccessibilityService : AccessibilityService() {
                         mainHandler.postDelayed(this, 300)
                     } else {
                         if (System.currentTimeMillis() - pendingYtSignatureStartTime >= 250) {
-                            triggerBack("Watch First (YT)")
+                            triggerBack()
                         } else {
                             mainHandler.postDelayed(this, 100)
                         }
@@ -116,7 +114,7 @@ class ParadoxAccessibilityService : AccessibilityService() {
                             mainHandler.postDelayed(this, 500)
                         } else {
                             if (System.currentTimeMillis() - pendingYtSignatureStartTime >= 450) {
-                                triggerBack("Watch First (YT)")
+                                triggerBack()
                             } else {
                                 mainHandler.postDelayed(this, 100)
                             }
@@ -146,7 +144,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
             if (sig.isBlank() || sig == "|") {
                 if (fbRetries < 5) {
                     fbRetries++
-                    if (DEBUG) DebugLogger.d(TAG, "FB Sig empty (Retry $fbRetries). Waiting 400ms...")
                     mainHandler.postDelayed(this, 400)
                 } else {
                     fbRetries = 0
@@ -158,7 +155,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
             if (currentFbSignature.isEmpty()) {
                 currentFbSignature = sig
                 pendingFbSignature = ""
-                if (DEBUG) DebugLogger.i(TAG, "SAVED FIRST FB REEL: $sig")
             } else if (sig != currentFbSignature) {
                 val currentHandle = currentFbSignature.substringBefore("|")
                 val newHandle = sig.substringBefore("|")
@@ -167,12 +163,10 @@ class ParadoxAccessibilityService : AccessibilityService() {
                     if (pendingFbSignature != sig) {
                         pendingFbSignature = sig
                         pendingFbSignatureStartTime = System.currentTimeMillis()
-                        if (DEBUG) DebugLogger.d(TAG, "Different Handle Detected: $sig. Waiting 300ms...")
                         mainHandler.postDelayed(this, 300)
                     } else {
                         if (System.currentTimeMillis() - pendingFbSignatureStartTime >= 250) {
-                            if (DEBUG) DebugLogger.w(TAG, "BLOCKING! (Different Handle) Old: $currentFbSignature | New: $sig")
-                            triggerBack("Watch First (FB)")
+                            triggerBack()
                         } else {
                             mainHandler.postDelayed(this, 100)
                         }
@@ -189,7 +183,7 @@ class ParadoxAccessibilityService : AccessibilityService() {
                             mainHandler.postDelayed(this, 500)
                         } else {
                             if (System.currentTimeMillis() - pendingFbSignatureStartTime >= 450) {
-                                triggerBack("Watch First (FB)")
+                                triggerBack()
                             } else {
                                 mainHandler.postDelayed(this, 100)
                             }
@@ -204,7 +198,6 @@ class ParadoxAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (DEBUG) DebugLogger.i(TAG, "Service সংযুক্ত")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -307,7 +300,7 @@ class ParadoxAccessibilityService : AccessibilityService() {
         mainHandler.post(aggressiveCheckRunnable)
     }
 
-    private fun triggerBack(reason: String) {
+    private fun triggerBack() {
         val now = System.currentTimeMillis()
         if (now - lastBackTimestamp < BLOCK_COOLDOWN_MS) return
         lastBackTimestamp = now
@@ -319,16 +312,12 @@ class ParadoxAccessibilityService : AccessibilityService() {
         mainHandler.removeCallbacks(fbWatchFirstCheckRunnable)
 
         performGlobalAction(GLOBAL_ACTION_BACK)
-        if (DEBUG) DebugLogger.e(TAG, "⚠️ BACK TRIGGERED! Reason: $reason")
     }
 
     override fun onInterrupt() {}
     override fun onDestroy() { super.onDestroy() }
 
     companion object {
-        private const val TAG = "ParadoxService"
-        private const val DEBUG = false
-
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
 
         private const val BLOCK_COOLDOWN_MS = 800L
